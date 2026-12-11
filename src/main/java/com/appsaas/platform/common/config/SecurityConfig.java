@@ -6,9 +6,10 @@ import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 
 // Configuration HTTP.
-import org.springframework.security.config.Customizer;
 import org.springframework.security.config.annotation.web.builders.HttpSecurity;
 import org.springframework.security.config.annotation.web.configuration.EnableWebSecurity;
+import org.springframework.boot.autoconfigure.security.servlet.PathRequest;
+import org.springframework.security.web.util.matcher.RegexRequestMatcher;
 
 // Méthodes HTTP.
 import org.springframework.http.HttpMethod;
@@ -45,14 +46,30 @@ public class SecurityConfig {
         // Règles d'accès aux endpoints.
         http.authorizeHttpRequests(authorize -> authorize
 
-                // Interface web intégrée à l'application.
+                // Interface Platform servie sous /v1.
                 .requestMatchers(
+                        "/v1",
+                        "/v1/**",
                         "/",
-                        "/index.html",
-                        "/styles.css",
-                        "/app.js",
-                        "/favicon.ico"
+                        "/favicon.ico",
+                        "/robots.txt",
+                        "/sitemap.xml",
+                        "/assets/**",
+                        "/css/**",
+                        "/fonts/**",
+                        "/images/**",
+                        "/img/**",
+                        "/js/**",
+                        "/vendor/**",
+                        "/media/**",
+                        "/videos/**",
+                        "/webfonts/**"
                 ).permitAll()
+                .requestMatchers(PathRequest.toStaticResources().atCommonLocations()).permitAll()
+                .requestMatchers(new RegexRequestMatcher(
+                        "^/(?!api(?:/|$)|swagger-ui(?:/|$)|v3(?:/|$)|error(?:/|$)).*\\.(?:html|css|js|mjs|png|jpe?g|gif|svg|webp|avif|ico|woff2?|ttf|otf|webmanifest|xml|txt|pdf|mp4|webm)$",
+                        "GET"
+                )).permitAll()
 
                 // Connexion publique.
                 .requestMatchers("/api/auth/login").permitAll()

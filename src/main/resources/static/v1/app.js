@@ -708,7 +708,7 @@
     renderDashboard();
   });
   if ("serviceWorker" in navigator && location.protocol !== "file:") {
-    window.addEventListener("load", () => navigator.serviceWorker.register("/sw.js").catch(() => {}));
+    window.addEventListener("load", () => navigator.serviceWorker.register("/v1/sw.js").catch(() => {}));
   }
   start();
 })();
