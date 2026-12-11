@@ -8,7 +8,6 @@ import org.springframework.context.annotation.Configuration;
 // Configuration HTTP.
 import org.springframework.security.config.annotation.web.builders.HttpSecurity;
 import org.springframework.security.config.annotation.web.configuration.EnableWebSecurity;
-import org.springframework.boot.autoconfigure.security.servlet.PathRequest;
 import org.springframework.security.web.util.matcher.RegexRequestMatcher;
 
 // Méthodes HTTP.
@@ -65,7 +64,6 @@ public class SecurityConfig {
                         "/videos/**",
                         "/webfonts/**"
                 ).permitAll()
-                .requestMatchers(PathRequest.toStaticResources().atCommonLocations()).permitAll()
                 .requestMatchers(new RegexRequestMatcher(
                         "^/(?!api(?:/|$)|swagger-ui(?:/|$)|v3(?:/|$)|error(?:/|$)).*\\.(?:html|css|js|mjs|png|jpe?g|gif|svg|webp|avif|ico|woff2?|ttf|otf|webmanifest|xml|txt|pdf|mp4|webm)$",
                         "GET"
