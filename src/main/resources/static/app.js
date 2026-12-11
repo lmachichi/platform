@@ -206,7 +206,15 @@
           <main class="content">${content}</main>
         </section>
       </div>`;
-    app.querySelectorAll("[data-page]").forEach(button => button.addEventListener("click", () => { state.page = button.dataset.page; renderDashboard(); }));
+    app.querySelectorAll("[data-page]").forEach(button => button.addEventListener("click", () => {
+      const page = button.dataset.page;
+      const allowed = isPlatformAdmin() ? ["overview", "tenants", "projects", "websites", "accounts"] : hasTenantAccess() ? ["overview", "users"] : ["overview"];
+      if (!allowed.includes(page)) return;
+      state.selectedTenant = null;
+      state.page = page;
+      if (location.hash !== `#${page}`) history.pushState({ page }, "", `#${page}`);
+      renderDashboard();
+    }));
     app.querySelector("[data-action=logout]")?.addEventListener("click", clearSession);
   }
 
@@ -678,11 +686,29 @@
         state.user = null;
       }
     }
-    if (state.token && state.user?.role) await renderDashboard();
+    if (state.token && state.user?.role) {
+      const requestedPage = location.hash.slice(1);
+      const allowed = isPlatformAdmin() ? ["overview", "tenants", "projects", "websites", "accounts"] : hasTenantAccess() ? ["overview", "users"] : ["overview"];
+      state.page = allowed.includes(requestedPage) ? requestedPage : "overview";
+      if (location.hash !== `#${state.page}`) history.replaceState({ page: state.page }, "", `#${state.page}`);
+      await renderDashboard();
+    }
     else renderAuth();
   }
 
   const originalShell = shell;
   shell = function (content) { originalShell(content); bindAppEvents(); };
+  window.addEventListener("hashchange", () => {
+    if (!state.token || !state.user?.role) return;
+    const requestedPage = location.hash.slice(1);
+    const allowed = isPlatformAdmin() ? ["overview", "tenants", "projects", "websites", "accounts"] : hasTenantAccess() ? ["overview", "users"] : ["overview"];
+    if (!allowed.includes(requestedPage)) return;
+    state.page = requestedPage;
+    state.selectedTenant = null;
+    renderDashboard();
+  });
+  if ("serviceWorker" in navigator && location.protocol !== "file:") {
+    window.addEventListener("load", () => navigator.serviceWorker.register("/sw.js").catch(() => {}));
+  }
   start();
 })();

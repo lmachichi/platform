@@ -1,0 +1,15 @@
+{
+  "id": "/",
+  "name": "Platform — Gestion",
+  "short_name": "Platform",
+  "description": "Gestion des organisations, projets, sites, comptes et utilisateurs.",
+  "lang": "fr",
+  "start_url": "/",
+  "scope": "/",
+  "display": "standalone",
+  "background_color": "#f6f8fa",
+  "theme_color": "#101c2b",
+  "icons": [
+    { "src": "/icons/platform.svg", "sizes": "any", "type": "image/svg+xml", "purpose": "any maskable" }
+  ]
+}
