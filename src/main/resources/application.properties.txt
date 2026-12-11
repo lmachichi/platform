@@ -1,0 +1,5 @@
+spring.application.name=platform
+
+spring.jpa.hibernate.ddl-auto=update
+spring.jpa.show-sql=true
+spring.jpa.open-in-view=false

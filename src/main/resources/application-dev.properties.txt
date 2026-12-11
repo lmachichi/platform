@@ -1,0 +1,10 @@
+spring.datasource.url=jdbc:mysql://${DB_HOST_DEV_db84008}:${DB_PORT_DEV}/${DB_NAME_DEV_db84008}?sslMode=REQUIRED
+spring.datasource.username=${DB_USER_DEV_db84008}
+spring.datasource.password=${DB_PASSWORD_DEV_db84008}
+
+spring.datasource.driver-class-name=com.mysql.cj.jdbc.Driver
+
+logging.level.org.springframework.security=TRACE
+
+
+
