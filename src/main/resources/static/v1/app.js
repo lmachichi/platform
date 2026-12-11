@@ -22,7 +22,19 @@
     refresh: '<svg viewBox="0 0 24 24" fill="none"><path d="M20 7v5h-5M4 17v-5h5m-3.2-3A7 7 0 0 1 18 7l2 5M4 12l2 5a7 7 0 0 0 12.2-2" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"/></svg>'
   };
 
-  const state = { token: sessionStorage.getItem(TOKEN_KEY), user: null, page: "overview", authMode: "login", tenants: [], projects: [], websites: [], accounts: [], users: [], selectedTenant: null, filter: "", loading: false };
+  const state = { token: sessionStorage.getItem(TOKEN_KEY), user: null, page: "overview", authMode: "login", tenants: [], projects: [], websites: [], accounts: [], environments: [], showDeletedEnvironments: false, users: [], selectedTenant: null, filter: "", loading: false };
+  const environmentSecretFields = [
+    { prop: "dbHostAiven", key: "DB_HOST_AIVEN", label: "Hôte de la base" },
+    { prop: "dbPortAiven", key: "DB_PORT_AIVEN", label: "Port de la base" },
+    { prop: "dbNameAivenPlatform", key: "DB_NAME_AIVEN_PLATFORM", label: "Nom de la base" },
+    { prop: "dbUserAiven", key: "DB_USER_AIVEN", label: "Utilisateur de la base" },
+    { prop: "dbPasswordAiven", key: "DB_PASSWORD_AIVEN", label: "Mot de passe de la base" },
+    { prop: "jwtSecret", key: "JWT_SECRET", label: "Clé JWT (Base64, 32 octets)" },
+    { prop: "superAdminEmail", key: "SUPER_ADMIN_EMAIL", label: "E-mail SUPER_ADMIN" },
+    { prop: "superAdminName", key: "SUPER_ADMIN_NAME", label: "Nom SUPER_ADMIN" },
+    { prop: "superAdminPassword", key: "SUPER_ADMIN_PASSWORD", label: "Mot de passe SUPER_ADMIN" },
+    { prop: "accountPasswordEncryptionKey", key: "ACCOUNT_PASSWORD_ENCRYPTION_KEY", label: "Clé de chiffrement des comptes" }
+  ];
 
   function escapeHtml(value) {
     return String(value ?? "").replace(/[&<>"']/g, ch => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[ch]);
@@ -184,7 +196,7 @@
   function shell(content) {
     const role = getRole();
     const navItems = isPlatformAdmin()
-      ? [{ id: "overview", label: "Vue d’ensemble", icon: icons.grid }, { id: "tenants", label: "Entreprises", icon: icons.building }, { id: "projects", label: "Projets", icon: icons.grid }, { id: "websites", label: "Sites", icon: icons.building }, { id: "accounts", label: "Comptes", icon: icons.users }]
+      ? [{ id: "overview", label: "Vue d’ensemble", icon: icons.grid }, { id: "tenants", label: "Entreprises", icon: icons.building }, { id: "projects", label: "Projets", icon: icons.grid }, { id: "websites", label: "Sites", icon: icons.building }, { id: "accounts", label: "Comptes", icon: icons.users }, { id: "environments", label: "Environnements", icon: icons.building }]
       : hasTenantAccess()
         ? [{ id: "overview", label: "Vue d’ensemble", icon: icons.grid }, { id: "users", label: "Utilisateurs", icon: icons.users }]
         : [{ id: "overview", label: "Mon espace", icon: icons.grid }];
@@ -208,7 +220,7 @@
       </div>`;
     app.querySelectorAll("[data-page]").forEach(button => button.addEventListener("click", () => {
       const page = button.dataset.page;
-      const allowed = isPlatformAdmin() ? ["overview", "tenants", "projects", "websites", "accounts"] : hasTenantAccess() ? ["overview", "users"] : ["overview"];
+      const allowed = isPlatformAdmin() ? ["overview", "tenants", "projects", "websites", "accounts", "environments"] : hasTenantAccess() ? ["overview", "users"] : ["overview"];
       if (!allowed.includes(page)) return;
       state.selectedTenant = null;
       state.page = page;
@@ -224,6 +236,7 @@
     if (state.page === "projects") return "Projets";
     if (state.page === "websites") return "Sites";
     if (state.page === "accounts") return "Comptes";
+    if (state.page === "environments") return "Environnements";
     if (state.selectedTenant) return state.selectedTenant.name;
     return isPlatformAdmin() ? "Vue d’ensemble" : "Mon espace";
   }
@@ -232,18 +245,21 @@
     if (!state.token || !state.user) { renderAuth(); return; }
     if (isPlatformAdmin()) {
       try {
-        [state.tenants, state.projects, state.websites, state.accounts] = await Promise.all([
-          api("/api/admin/tenants"), api("/api/admin/projects"), api("/api/admin/websites"), api("/api/admin/accounts")
+        [state.tenants, state.projects, state.websites, state.accounts, state.environments] = await Promise.all([
+          api("/api/admin/tenants"), api("/api/admin/projects"), api("/api/admin/websites"), api("/api/admin/accounts"),
+          api(`/api/admin/environments?includeDeleted=${state.showDeletedEnvironments}`)
         ]);
         state.tenants ||= [];
         state.projects ||= [];
         state.websites ||= [];
         state.accounts ||= [];
+        state.environments ||= [];
       }
       catch (error) { shell(errorPanel(error.message, "tenants")); return; }
       if (state.page === "projects") { shell(projectPage()); return; }
       if (state.page === "websites") { shell(websitePage()); return; }
       if (state.page === "accounts") { shell(accountPage()); return; }
+      if (state.page === "environments") { shell(environmentPage()); return; }
       if (state.page === "tenants" || state.selectedTenant) {
         if (state.selectedTenant) await loadAdminTenantUsers(state.selectedTenant);
         else shell(tenantPage());
@@ -317,6 +333,18 @@
   function accountTable(accounts) {
     if (!accounts.length) return emptyState("Aucun compte", "Les comptes créés apparaîtront ici.", icons.users);
     return `<div class="table-wrap"><table><thead><tr><th>Compte</th><th>Identifiant</th><th>Mot de passe</th><th>Site associé</th><th>Créé le</th><th>Dernière modification</th><th></th></tr></thead><tbody>${accounts.map(account => `<tr><td><span class="primary-cell">${escapeHtml(account.name)}</span><span class="secondary-cell" title="${escapeHtml(account.id)}">${escapeHtml(String(account.id).slice(0, 8))}…</span></td><td>${escapeHtml(account.identifier || "À renseigner")}</td><td>${account.passwordAvailable ? `<code>••••••••</code> <button class="btn btn-outline btn-small" data-reveal-account-password="${escapeHtml(account.id)}">Afficher</button>` : `<span>À redéfinir</span>`}</td><td>${escapeHtml(account.websiteName)}</td><td>${formatDate(account.createdAt, true)}</td><td>${formatDate(account.lastModification, true)}</td><td><div class="row-actions"><button class="btn btn-outline btn-small" data-edit-account="${escapeHtml(account.id)}">Modifier</button><button class="btn btn-outline btn-small" data-delete-account="${escapeHtml(account.id)}">Supprimer</button></div></td></tr>`).join("")}</tbody></table></div>`;
+  }
+
+  function environmentPage() {
+    const active = state.environments.filter(item => !item.deletedAt).length;
+    return `<div class="page-heading"><div><div class="eyebrow">Console centrale · SUPER_ADMIN</div><h1>Environnements</h1><p>Gérez les paramètres de déploiement. Les valeurs sont chiffrées en base et masquées par défaut.</p></div><div class="heading-actions"><button class="btn btn-outline" data-action="refresh">${icons.refresh} Actualiser</button><button class="btn btn-primary" data-action="create-environment">${icons.plus} Nouvel environnement</button></div></div>
+      <section class="stats-grid">${statCard("Environnements actifs", active, "Configuration disponible", icons.building)}${statCard("Valeurs chiffrées", "AES-GCM", "Stockage dans password_ciphertext", icons.mark, "mint")}${statCard("Accès", "SUPER_ADMIN", "Valeurs visibles après confirmation", icons.info, "amber")}</section>
+      <section class="panel"><div class="panel-head"><div><div class="panel-title">Environnements enregistrés</div><div class="panel-subtitle">${state.environments.length} entrée(s)</div></div><div class="panel-tools"><label class="search-box">${icons.search}<input data-filter="environments" placeholder="Rechercher un environnement" aria-label="Rechercher un environnement"></label><label class="environment-deleted-toggle"><input type="checkbox" data-action="toggle-deleted-environments" ${state.showDeletedEnvironments ? "checked" : ""}> Inclure les supprimés</label></div></div><div data-table-container="environments">${environmentTable(state.environments)}</div></section>`;
+  }
+
+  function environmentTable(environments) {
+    if (!environments.length) return emptyState("Aucun environnement", "Créez un environnement pour enregistrer ses paramètres chiffrés.", icons.building);
+    return `<div class="table-wrap"><table><thead><tr><th>Environnement</th><th>État des valeurs</th><th>Créé le</th><th>Modifié le</th><th>Supprimé le</th><th></th></tr></thead><tbody>${environments.map(environment => `<tr><td><span class="primary-cell">${escapeHtml(environment.name)}</span><span class="secondary-cell">${escapeHtml(environment.description || "Sans description")}</span></td><td>${environment.deletedAt ? `<span class="badge badge-inactive">Supprimé</span>` : environment.secretsAvailable ? `<span class="badge badge-active">Chiffrées</span>` : `<span class="badge badge-blocked">Indisponibles</span>`}</td><td>${formatDate(environment.createdAt, true)}</td><td>${formatDate(environment.lastModifiedAt, true)}</td><td>${environment.deletedAt ? formatDate(environment.deletedAt, true) : "—"}</td><td><div class="row-actions">${environment.deletedAt ? `<button class="btn btn-outline btn-small" data-restore-environment="${escapeHtml(environment.id)}">Restaurer</button>` : `<button class="btn btn-outline btn-small" data-reveal-environment="${escapeHtml(environment.id)}">Afficher</button><button class="btn btn-outline btn-small" data-edit-environment="${escapeHtml(environment.id)}">Modifier</button><button class="btn btn-outline btn-small" data-delete-environment="${escapeHtml(environment.id)}">Supprimer</button>`}</div></td></tr>`).join("")}</tbody></table></div>`;
   }
 
   function tenantTable(tenants) {
@@ -438,9 +466,22 @@
       if (container) container.innerHTML = accountTable(filtered);
       bindTableEvents();
     });
+    const searchEnvironments = app.querySelector('[data-filter="environments"]');
+    if (searchEnvironments) searchEnvironments.addEventListener("input", () => {
+      const q = searchEnvironments.value.trim().toLocaleLowerCase("fr");
+      const filtered = state.environments.filter(environment => `${environment.name} ${environment.description || ""}`.toLocaleLowerCase("fr").includes(q));
+      const container = app.querySelector('[data-table-container="environments"]');
+      if (container) container.innerHTML = environmentTable(filtered);
+      bindTableEvents();
+    });
+    app.querySelector('[data-action="toggle-deleted-environments"]')?.addEventListener("change", event => {
+      state.showDeletedEnvironments = event.currentTarget.checked;
+      renderDashboard();
+    });
     app.querySelector('[data-action="create-project"]')?.addEventListener("click", () => openProjectModal());
     app.querySelector('[data-action="create-website"]')?.addEventListener("click", () => openNamedResourceModal("website"));
     app.querySelector('[data-action="create-account"]')?.addEventListener("click", () => openNamedResourceModal("account"));
+    app.querySelector('[data-action="create-environment"]')?.addEventListener("click", () => openEnvironmentModal());
     const createForm = app.querySelector("#create-user-form");
     if (createForm) createForm.addEventListener("submit", handleCreateUser);
     bindTableEvents();
@@ -496,6 +537,26 @@
       if (button.dataset.bound) return;
       button.dataset.bound = "true";
       button.addEventListener("click", () => revealAccountPassword(button.dataset.revealAccountPassword));
+    });
+    app.querySelectorAll("[data-edit-environment]").forEach(button => {
+      if (button.dataset.bound) return;
+      button.dataset.bound = "true";
+      button.addEventListener("click", () => openEnvironmentModal(button.dataset.editEnvironment));
+    });
+    app.querySelectorAll("[data-reveal-environment]").forEach(button => {
+      if (button.dataset.bound) return;
+      button.dataset.bound = "true";
+      button.addEventListener("click", () => revealEnvironment(button.dataset.revealEnvironment));
+    });
+    app.querySelectorAll("[data-delete-environment]").forEach(button => {
+      if (button.dataset.bound) return;
+      button.dataset.bound = "true";
+      button.addEventListener("click", () => deleteEnvironment(button.dataset.deleteEnvironment));
+    });
+    app.querySelectorAll("[data-restore-environment]").forEach(button => {
+      if (button.dataset.bound) return;
+      button.dataset.bound = "true";
+      button.addEventListener("click", () => restoreEnvironment(button.dataset.restoreEnvironment));
     });
   }
 
@@ -570,6 +631,73 @@
       if (isWebsite) state.websites = state.websites.filter(item => item.id !== resourceId);
       else state.accounts = state.accounts.filter(item => item.id !== resourceId);
       toast(`Le ${title} a été supprimé.`);
+      renderDashboard();
+    } catch (error) { toast(error.message, "error"); }
+  }
+
+  function openEnvironmentModal(environmentId = null) {
+    const environment = environmentId ? state.environments.find(item => item.id === environmentId) : null;
+    if (environmentId && (!environment || environment.deletedAt)) return;
+    const editing = Boolean(environment);
+    const fieldMarkup = environmentSecretFields.map(field => `<div class="field"><label for="env-${field.prop}">${escapeHtml(field.label)}</label><input id="env-${field.prop}" name="${field.prop}" type="${field.prop.toLowerCase().includes("password") || field.prop.toLowerCase().includes("secret") || field.prop.toLowerCase().includes("key") ? "password" : field.prop === "superAdminEmail" ? "email" : "text"}" autocomplete="new-password" maxlength="4000" ${editing ? "" : "required"} placeholder="${editing ? "Vide pour conserver la valeur actuelle" : `Saisir ${field.key}`}"><small>${escapeHtml(field.key)}</small></div>`).join("");
+    modalRoot.innerHTML = `<div class="modal-backdrop" data-close-modal><section class="modal-card modal-card-wide" role="dialog" aria-modal="true" aria-labelledby="environment-title"><div class="modal-head"><div><h2 id="environment-title">${editing ? "Modifier l’environnement" : "Nouvel environnement"}</h2><p>Configuration accessible uniquement au SUPER_ADMIN</p></div><button class="modal-close" data-close aria-label="Fermer">${icons.close}</button></div><form id="environment-form"><div class="field"><label for="environment-name">Nom</label><input id="environment-name" name="name" required maxlength="150" value="${escapeHtml(environment?.name || "")}" placeholder="Production, staging…"></div><div class="field"><label for="environment-description">Description</label><textarea id="environment-description" name="description" rows="2" maxlength="4000" placeholder="Description facultative">${escapeHtml(environment?.description || "")}</textarea></div><div class="info-banner"><span>${editing ? "Laisse les champs secrets vides pour conserver leurs valeurs. Une nouvelle valeur remplace l’ancienne." : "Toutes les valeurs, y compris le nom d’utilisateur et l’e-mail, seront chiffrées dans password_ciphertext."} Elles ne sont jamais renvoyées par la liste.</span></div><h3 class="environment-section-title">Base de données</h3><div class="environment-secret-fields">${fieldMarkup.slice(0, fieldMarkup.indexOf(environmentSecretFields[5] ? "<div class=\"field\"><label for=\"env-jwtSecret\"" : ""))}</div><h3 class="environment-section-title">Application et SUPER_ADMIN</h3><div class="environment-secret-fields">${fieldMarkup.slice(fieldMarkup.indexOf("<div class=\"field\"><label for=\"env-jwtSecret\""))}</div><div id="environment-error" class="form-error hidden" style="margin-top:12px"></div><div class="modal-actions"><button class="btn btn-outline" type="button" data-close>Annuler</button><button class="btn btn-dark" type="submit">${editing ? "Enregistrer" : "Créer l’environnement"}</button></div></form></section></div>`;
+    modalRoot.querySelectorAll("[data-close]").forEach(button => button.addEventListener("click", closeModal));
+    modalRoot.querySelector("[data-close-modal]").addEventListener("click", event => { if (event.target === event.currentTarget) closeModal(); });
+    modalRoot.querySelector("#environment-form").addEventListener("submit", async event => {
+      event.preventDefault();
+      const form = event.currentTarget;
+      if (!form.reportValidity()) return;
+      const data = new FormData(form);
+      const payload = {
+        name: String(data.get("name")).trim(),
+        description: String(data.get("description") || "").trim() || null
+      };
+      environmentSecretFields.forEach(field => { payload[field.prop] = String(data.get(field.prop) || ""); });
+      const submit = form.querySelector("button[type=submit]");
+      const error = form.querySelector("#environment-error");
+      submit.disabled = true;
+      try {
+        await api(editing ? `/api/admin/environments/${encodeURIComponent(environment.id)}` : "/api/admin/environments", {
+          method: editing ? "PUT" : "POST", body: JSON.stringify(payload)
+        });
+        closeModal();
+        toast(editing ? "L’environnement a été modifié." : "L’environnement a été créé.");
+        renderDashboard();
+      } catch (exception) {
+        error.textContent = exception.message;
+        error.classList.remove("hidden");
+        submit.disabled = false;
+      }
+    });
+    modalRoot.querySelector("#environment-name")?.focus();
+  }
+
+  async function revealEnvironment(id) {
+    const environment = state.environments.find(item => item.id === id);
+    if (!environment || !window.confirm(`Afficher toutes les valeurs secrètes de « ${environment.name} » ?`)) return;
+    try {
+      const values = await api(`/api/admin/environments/${encodeURIComponent(id)}/reveal`, { method: "POST", cache: "no-store" });
+      const rows = environmentSecretFields.map(field => `<tr><th>${escapeHtml(field.key)}</th><td><code>${escapeHtml(values[field.key] || "")}</code></td></tr>`).join("");
+      modalRoot.innerHTML = `<div class="modal-backdrop" data-close-modal><section class="modal-card modal-card-wide" role="dialog" aria-modal="true" aria-labelledby="environment-secrets-title"><div class="modal-head"><div><h2 id="environment-secrets-title">Valeurs de l’environnement</h2><p>${escapeHtml(environment.name)} · affichage temporaire</p></div><button class="modal-close" data-close aria-label="Fermer">${icons.close}</button></div><div class="info-banner"><span>Ces valeurs sont sensibles. Ferme cette fenêtre dès que tu as terminé.</span></div><div class="table-wrap environment-secret-table"><table><tbody>${rows}</tbody></table></div><div class="modal-actions"><button class="btn btn-dark" data-close>Fermer</button></div></section></div>`;
+      modalRoot.querySelectorAll("[data-close]").forEach(button => button.addEventListener("click", closeModal));
+      modalRoot.querySelector("[data-close-modal]").addEventListener("click", event => { if (event.target === event.currentTarget) closeModal(); });
+    } catch (error) { toast(error.message, "error"); }
+  }
+
+  async function deleteEnvironment(id) {
+    const environment = state.environments.find(item => item.id === id);
+    if (!environment || !window.confirm(`Supprimer l’environnement « ${environment.name} » ? Il sera archivé et pourra être restauré.`)) return;
+    try {
+      await api(`/api/admin/environments/${encodeURIComponent(id)}`, { method: "DELETE" });
+      toast("L’environnement a été supprimé.");
+      renderDashboard();
+    } catch (error) { toast(error.message, "error"); }
+  }
+
+  async function restoreEnvironment(id) {
+    try {
+      await api(`/api/admin/environments/${encodeURIComponent(id)}/restore`, { method: "POST" });
+      toast("L’environnement a été restauré.");
       renderDashboard();
     } catch (error) { toast(error.message, "error"); }
   }
@@ -688,7 +816,7 @@
     }
     if (state.token && state.user?.role) {
       const requestedPage = location.hash.slice(1);
-      const allowed = isPlatformAdmin() ? ["overview", "tenants", "projects", "websites", "accounts"] : hasTenantAccess() ? ["overview", "users"] : ["overview"];
+      const allowed = isPlatformAdmin() ? ["overview", "tenants", "projects", "websites", "accounts", "environments"] : hasTenantAccess() ? ["overview", "users"] : ["overview"];
       state.page = allowed.includes(requestedPage) ? requestedPage : "overview";
       if (location.hash !== `#${state.page}`) history.replaceState({ page: state.page }, "", `#${state.page}`);
       await renderDashboard();
@@ -701,7 +829,7 @@
   window.addEventListener("hashchange", () => {
     if (!state.token || !state.user?.role) return;
     const requestedPage = location.hash.slice(1);
-    const allowed = isPlatformAdmin() ? ["overview", "tenants", "projects", "websites", "accounts"] : hasTenantAccess() ? ["overview", "users"] : ["overview"];
+    const allowed = isPlatformAdmin() ? ["overview", "tenants", "projects", "websites", "accounts", "environments"] : hasTenantAccess() ? ["overview", "users"] : ["overview"];
     if (!allowed.includes(requestedPage)) return;
     state.page = requestedPage;
     state.selectedTenant = null;

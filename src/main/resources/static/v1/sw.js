@@ -1,4 +1,4 @@
-const CACHE_NAME = "platform-shell-v2";
+const CACHE_NAME = "platform-shell-v3";
 const APP_SHELL = ["/v1/", "/v1/index.html", "/v1/styles.css", "/v1/app.js", "/v1/manifest.webmanifest", "/v1/icons/platform.svg"];
 
 self.addEventListener("install", event => {
